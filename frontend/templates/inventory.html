@@ -1,0 +1,241 @@
+{% extends "base.html" %}
+{% block title %}Inventory — Beka{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Inventory</h1>
+        <p class="page-subtitle">
+            {% if low_stock_count > 0 %}
+            <span class="text-warning">⚠️ {{ low_stock_count }} ingredient{% if low_stock_count != 1 %}s{% endif %} below threshold</span>
+            {% else %}
+            All ingredients well-stocked ✅
+            {% endif %}
+        </p>
+    </div>
+    <div class="header-actions">
+        <button class="btn btn-primary" onclick="openModal('add-ingredient-modal')">+ Add Ingredient</button>
+    </div>
+</div>
+
+<!-- Search -->
+<div class="card filters-card">
+    <form method="GET" class="filters-form">
+        <div class="filter-group" style="flex:1">
+            <input type="text" name="search" value="{{ search }}" placeholder="Search ingredients..." class="filter-input">
+        </div>
+        <button type="submit" class="btn btn-primary">Search</button>
+        <a href="{{ url_for('inventory.index') }}" class="btn btn-ghost">Clear</a>
+    </form>
+</div>
+
+<!-- Ingredients Table -->
+<div class="card table-card">
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>Ingredient</th>
+                <th>Unit</th>
+                <th>In Stock</th>
+                <th>Threshold</th>
+                <th>Status</th>
+                <th>Cost/Unit</th>
+                <th>Supplier</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for ing in ingredients %}
+            {% set pct = (ing.quantity / ing.low_stock_threshold * 100) if ing.low_stock_threshold > 0 else 100 %}
+            <tr class="{% if ing.quantity <= ing.low_stock_threshold %}row-warning{% endif %}">
+                <td class="font-semibold">{{ ing.name }}</td>
+                <td>{{ ing.unit }}</td>
+                <td>
+                    <div class="stock-cell">
+                        <span class="{% if ing.quantity == 0 %}text-danger{% elif ing.quantity <= ing.low_stock_threshold %}text-warning{% endif %}">
+                            {{ ing.quantity }}
+                        </span>
+                        <div class="mini-bar">
+                            <div class="mini-bar-fill {% if pct < 25 %}critical{% elif pct < 60 %}warning{% endif %}"
+                                 style="width: {{ [pct, 100]|min }}%"></div>
+                        </div>
+                    </div>
+                </td>
+                <td class="text-muted">{{ ing.low_stock_threshold }}</td>
+                <td>
+                    {% if ing.quantity == 0 %}
+                    <span class="badge badge-danger">Out of Stock</span>
+                    {% elif ing.quantity <= ing.low_stock_threshold %}
+                    <span class="badge badge-warning">Low Stock</span>
+                    {% else %}
+                    <span class="badge badge-success">In Stock</span>
+                    {% endif %}
+                </td>
+                <td class="text-muted">${{ "%.2f"|format(ing.cost_per_unit) }}</td>
+                <td class="text-muted">{{ ing.supplier or '—' }}</td>
+                <td>
+                    <div class="row-actions">
+                        <button class="action-btn restock-btn" onclick="openRestockModal({{ ing.id }}, '{{ ing.name }}', {{ ing.quantity }}, '{{ ing.unit }}')" title="Restock">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16"><path d="M12 5v14M5 12l7-7 7 7"/></svg>
+                        </button>
+                        <button class="action-btn edit-btn" onclick="openEditIngredient({{ ing.id }}, {{ {'id':ing.id,'name':ing.name,'unit':ing.unit,'quantity':ing.quantity,'low_stock_threshold':ing.low_stock_threshold,'cost_per_unit':ing.cost_per_unit,'supplier':ing.supplier} | tojson | forceescape }})" title="Edit">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                        </button>
+                        <button class="action-btn delete-btn" onclick="deleteIngredient({{ ing.id }}, '{{ ing.name }}')" title="Delete">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6m3 0V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>
+                        </button>
+                    </div>
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="8" class="empty-row">No ingredients found</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<!-- Stock Movements Log -->
+<div class="card">
+    <div class="card-header">
+        <h3>Recent Stock Movements</h3>
+    </div>
+    <table class="data-table">
+        <thead>
+            <tr><th>Date</th><th>Ingredient</th><th>Type</th><th>Quantity</th><th>Reference</th></tr>
+        </thead>
+        <tbody>
+            {% for m in movements %}
+            <tr>
+                <td class="text-muted">{{ m.created_at[:16] }}</td>
+                <td>{{ m.ingredient_name }}</td>
+                <td>
+                    <span class="badge {% if m.movement_type == 'in' %}badge-success{% else %}badge-danger{% endif %}">
+                        {{ '↑ In' if m.movement_type == 'in' else '↓ Out' }}
+                    </span>
+                </td>
+                <td>{{ m.quantity }} {{ m.unit }}</td>
+                <td class="text-muted">{{ m.reference }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="empty-row">No movements yet</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<!-- Add Ingredient Modal -->
+<div id="add-ingredient-modal" class="modal hidden">
+    <div class="modal-header">
+        <h2>Add Ingredient</h2>
+        <button class="modal-close" onclick="closeModal('add-ingredient-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+        <div class="form-grid">
+            <div class="form-group span-2">
+                <label>Name *</label>
+                <input type="text" id="ing-name" class="form-input" placeholder="e.g. All-Purpose Flour">
+            </div>
+            <div class="form-group">
+                <label>Unit *</label>
+                <select id="ing-unit" class="form-select">
+                    <option value="kg">kg</option>
+                    <option value="g">g</option>
+                    <option value="L">L (Liter)</option>
+                    <option value="ml">ml</option>
+                    <option value="pcs">pcs</option>
+                    <option value="lb">lb</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Initial Quantity</label>
+                <input type="number" id="ing-quantity" class="form-input" value="0" min="0" step="0.01">
+            </div>
+            <div class="form-group">
+                <label>Low Stock Threshold</label>
+                <input type="number" id="ing-threshold" class="form-input" value="1" min="0" step="0.01">
+            </div>
+            <div class="form-group">
+                <label>Cost per Unit ($)</label>
+                <input type="number" id="ing-cost" class="form-input" value="0" min="0" step="0.01">
+            </div>
+            <div class="form-group span-2">
+                <label>Supplier</label>
+                <input type="text" id="ing-supplier" class="form-input" placeholder="Supplier name">
+            </div>
+        </div>
+    </div>
+    <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal('add-ingredient-modal')">Cancel</button>
+        <button class="btn btn-primary" onclick="addIngredient()">Add Ingredient</button>
+    </div>
+</div>
+
+<!-- Edit Ingredient Modal -->
+<div id="edit-ingredient-modal" class="modal hidden">
+    <div class="modal-header">
+        <h2>Edit Ingredient</h2>
+        <button class="modal-close" onclick="closeModal('edit-ingredient-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+        <input type="hidden" id="edit-ing-id">
+        <div class="form-grid">
+            <div class="form-group span-2">
+                <label>Name *</label>
+                <input type="text" id="edit-ing-name" class="form-input">
+            </div>
+            <div class="form-group">
+                <label>Unit</label>
+                <select id="edit-ing-unit" class="form-select">
+                    <option value="kg">kg</option><option value="g">g</option>
+                    <option value="L">L</option><option value="ml">ml</option>
+                    <option value="pcs">pcs</option><option value="lb">lb</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Quantity</label>
+                <input type="number" id="edit-ing-quantity" class="form-input" min="0" step="0.01">
+            </div>
+            <div class="form-group">
+                <label>Low Stock Threshold</label>
+                <input type="number" id="edit-ing-threshold" class="form-input" min="0" step="0.01">
+            </div>
+            <div class="form-group">
+                <label>Cost per Unit ($)</label>
+                <input type="number" id="edit-ing-cost" class="form-input" min="0" step="0.01">
+            </div>
+            <div class="form-group span-2">
+                <label>Supplier</label>
+                <input type="text" id="edit-ing-supplier" class="form-input">
+            </div>
+        </div>
+    </div>
+    <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal('edit-ingredient-modal')">Cancel</button>
+        <button class="btn btn-primary" onclick="saveEditIngredient()">Save Changes</button>
+    </div>
+</div>
+
+<!-- Restock Modal -->
+<div id="restock-modal" class="modal hidden">
+    <div class="modal-header">
+        <h2>Restock Ingredient</h2>
+        <button class="modal-close" onclick="closeModal('restock-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+        <input type="hidden" id="restock-id">
+        <p id="restock-info" class="text-muted mb-4"></p>
+        <div class="form-group">
+            <label>Add Quantity</label>
+            <input type="number" id="restock-amount" class="form-input" min="0.01" step="0.01" placeholder="Amount to add">
+        </div>
+    </div>
+    <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal('restock-modal')">Cancel</button>
+        <button class="btn btn-primary" onclick="submitRestock()">Add Stock</button>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/inventory.js') }}"></script>
+{% endblock %}

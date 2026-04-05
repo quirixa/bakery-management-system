@@ -1,0 +1,199 @@
+{% extends "base.html" %}
+{% block title %}Quick POS — Beka{% endblock %}
+
+{% block content %}
+<div class="pos-shell">
+
+  <!-- ── Left: Product Catalogue ───────────────────────────── -->
+  <section class="pos-catalogue">
+
+    <!-- Header bar -->
+    <div class="pos-cat-header">
+      <div class="pos-search-wrap">
+        <svg class="pos-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+        </svg>
+        <input id="pos-search" type="text" placeholder="Search products…"
+               class="pos-search-input" oninput="posSearch(this.value)" autocomplete="off">
+      </div>
+      <div class="pos-cat-tabs" id="pos-cat-tabs">
+        <button class="pos-cat-btn active" data-cat="all" onclick="posCatFilter('all', this)">All</button>
+        {% for cat in grouped %}
+        <button class="pos-cat-btn" data-cat="{{ cat }}" onclick="posCatFilter('{{ cat }}', this)">
+          {{ {'bread':'🍞 Bread','cake':'🎂 Cakes','pastry':'🥐 Pastry','cookie':'🍪 Cookies'}.get(cat, '🍽️ ' + cat.title()) }}
+        </button>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Product tiles -->
+    <div class="pos-product-grid" id="pos-product-grid">
+      {% for cat, products in grouped.items() %}
+        {% for p in products %}
+        <button class="pos-tile" data-cat="{{ cat }}" data-name="{{ p.name|lower }}"
+                onclick="posAddItem({{ p.id }}, {{ p.name|tojson }}, {{ p.price }}, '{{ p.image_emoji }}')">
+          <span class="pos-tile-emoji">{{ p.image_emoji }}</span>
+          <span class="pos-tile-name">{{ p.name }}</span>
+          <span class="pos-tile-price">${{ "%.2f"|format(p.price) }}</span>
+          <span class="pos-tile-cat">{{ p.category }}</span>
+        </button>
+        {% endfor %}
+      {% else %}
+      <div class="pos-empty-catalogue">
+        <p>No products available.</p>
+        <a href="{{ url_for('products.index') }}">Add products →</a>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <!-- ── Right: Order Panel ─────────────────────────────────── -->
+  <section class="pos-order-panel">
+
+    <!-- Customer strip -->
+    <div class="pos-customer-strip">
+      <div class="pos-customer-fields">
+        <input id="pos-customer" type="text" placeholder="Customer name (optional)" class="pos-field">
+        <input id="pos-phone"    type="text" placeholder="Phone (optional)"          class="pos-field pos-field-sm">
+      </div>
+      <button class="pos-clear-btn" onclick="posClearOrder()" title="Clear order">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>
+        Clear
+      </button>
+    </div>
+
+    <!-- Order items list -->
+    <div class="pos-items-wrap">
+      <div id="pos-empty-state" class="pos-empty-state">
+        <div class="pos-empty-icon">🛒</div>
+        <p>Tap a product to add it</p>
+      </div>
+      <div id="pos-items-list" class="pos-items-list"></div>
+    </div>
+
+    <!-- Numpad + totals -->
+    <div class="pos-bottom">
+
+      <!-- Order summary -->
+      <div class="pos-summary">
+        <div class="pos-summary-row">
+          <span>Subtotal</span>
+          <span id="pos-subtotal">$0.00</span>
+        </div>
+        <div class="pos-summary-row pos-summary-total">
+          <span>TOTAL</span>
+          <span id="pos-total">$0.00</span>
+        </div>
+      </div>
+
+      <!-- Cash numpad -->
+      <div class="pos-numpad-section">
+        <div class="pos-numpad-label">Cash Tendered</div>
+        <div class="pos-cash-display">
+          <span class="pos-cash-prefix">$</span>
+          <span id="pos-cash-amount">0.00</span>
+        </div>
+        <div class="pos-numpad" id="pos-numpad">
+          <button class="numpad-btn" onclick="numpadPress('1')">1</button>
+          <button class="numpad-btn" onclick="numpadPress('2')">2</button>
+          <button class="numpad-btn" onclick="numpadPress('3')">3</button>
+          <button class="numpad-btn" onclick="numpadPress('4')">4</button>
+          <button class="numpad-btn" onclick="numpadPress('5')">5</button>
+          <button class="numpad-btn" onclick="numpadPress('6')">6</button>
+          <button class="numpad-btn" onclick="numpadPress('7')">7</button>
+          <button class="numpad-btn" onclick="numpadPress('8')">8</button>
+          <button class="numpad-btn" onclick="numpadPress('9')">9</button>
+          <button class="numpad-btn numpad-clear" onclick="numpadPress('C')">C</button>
+          <button class="numpad-btn" onclick="numpadPress('0')">0</button>
+          <button class="numpad-btn numpad-dot" onclick="numpadPress('.')">.</button>
+        </div>
+        <div class="pos-quick-cash">
+          <button onclick="setQuickCash(5)">$5</button>
+          <button onclick="setQuickCash(10)">$10</button>
+          <button onclick="setQuickCash(20)">$20</button>
+          <button onclick="setQuickCash(50)">$50</button>
+        </div>
+        <div id="pos-change-row" class="pos-change-row hidden">
+          Change: <strong id="pos-change">$0.00</strong>
+        </div>
+      </div>
+
+      <!-- Action buttons -->
+      <div class="pos-actions">
+        <button class="pos-btn-secondary" onclick="posHoldOrder()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16"><circle cx="12" cy="12" r="10"/><polyline points="12 8 12 12 14 14"/></svg>
+          Hold
+        </button>
+        <button class="pos-btn-primary" id="pos-charge-btn" onclick="posCharge()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          Charge &amp; Complete
+        </button>
+      </div>
+
+    </div><!-- /.pos-bottom -->
+  </section><!-- /.pos-order-panel -->
+
+</div><!-- /.pos-shell -->
+
+<!-- ── Receipt Modal ─────────────────────────────────────────── -->
+<div id="receipt-modal" class="modal receipt-modal hidden">
+  <div class="receipt-paper" id="receipt-paper">
+    <div class="receipt-header">
+      <div class="receipt-logo">🥐</div>
+      <div class="receipt-shop">Beka Bakery</div>
+      <div class="receipt-tagline">Fresh Baked with Love</div>
+      <div class="receipt-divider">- - - - - - - - - - - - - - - -</div>
+    </div>
+    <div id="receipt-meta" class="receipt-meta"></div>
+    <div class="receipt-divider">- - - - - - - - - - - - - - - -</div>
+    <div id="receipt-items" class="receipt-items"></div>
+    <div class="receipt-divider">- - - - - - - - - - - - - - - -</div>
+    <div id="receipt-totals" class="receipt-totals"></div>
+    <div class="receipt-divider">- - - - - - - - - - - - - - - -</div>
+    <div class="receipt-footer">
+      <p>Thank you for your visit!</p>
+      <p>Please come again 😊</p>
+    </div>
+  </div>
+  <div class="receipt-actions">
+    <button class="btn btn-ghost" onclick="posNewOrder()">New Order</button>
+    <button class="btn btn-secondary" onclick="window.print()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+      Print
+    </button>
+    <button class="btn btn-primary" onclick="posNewOrder()">Done ✓</button>
+  </div>
+</div>
+
+<!-- ── Recent Orders Drawer ───────────────────────────────────── -->
+<div id="recent-drawer" class="recent-drawer hidden">
+  <div class="recent-drawer-header">
+    <h3>Recent Orders</h3>
+    <button onclick="toggleRecentDrawer()">✕</button>
+  </div>
+  <div class="recent-drawer-list">
+    {% for o in recent_orders %}
+    <div class="recent-order-row {% if o.status == 'pending' %}recent-pending{% endif %}">
+      <div class="recent-order-top">
+        <span class="recent-order-num">{{ o.order_number }}</span>
+        <span class="status-badge status-{{ o.status }}">{{ o.status }}</span>
+        <span class="recent-order-price">${{ "%.2f"|format(o.total_price) }}</span>
+      </div>
+      <div class="recent-order-items">{{ o.items_summary or '—' }}</div>
+      <div class="recent-order-time">{{ o.created_at[11:16] }}</div>
+    </div>
+    {% else %}
+    <p class="text-muted" style="padding:20px;text-align:center">No orders yet today</p>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Floating recent-orders toggle -->
+<button class="pos-recent-toggle" onclick="toggleRecentDrawer()" title="Recent orders">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
+</button>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/pos.js') }}"></script>
+{% endblock %}

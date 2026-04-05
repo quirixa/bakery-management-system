@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+{% block title %}Products — Beka{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Products</h1>
+        <p class="page-subtitle">{{ product_list|length }} products in catalog</p>
+    </div>
+    <div class="header-actions">
+        <button class="btn btn-primary" onclick="openModal('add-product-modal')">+ Add Product</button>
+    </div>
+</div>
+
+<!-- Category Filter Tabs -->
+<div class="category-tabs">
+    <button class="cat-tab active" data-cat="all" onclick="filterByCategory('all', this)">All</button>
+    <button class="cat-tab" data-cat="bread" onclick="filterByCategory('bread', this)">🍞 Bread</button>
+    <button class="cat-tab" data-cat="cake" onclick="filterByCategory('cake', this)">🎂 Cakes</button>
+    <button class="cat-tab" data-cat="pastry" onclick="filterByCategory('pastry', this)">🥐 Pastries</button>
+    <button class="cat-tab" data-cat="cookie" onclick="filterByCategory('cookie', this)">🍪 Cookies</button>
+    <button class="cat-tab" data-cat="other" onclick="filterByCategory('other', this)">🍽️ Other</button>
+</div>
+
+<!-- Products Grid -->
+<div class="products-grid" id="products-grid">
+    {% for item in product_list %}
+    <div class="product-card {% if not item.product.is_available %}unavailable{% endif %}" data-category="{{ item.product.category }}">
+        <div class="product-card-header">
+            <div class="product-emoji-large">{{ item.product.image_emoji }}</div>
+            <div class="product-availability-toggle">
+                <label class="toggle-switch" title="{% if item.product.is_available %}Available{% else %}Unavailable{% endif %}">
+                    <input type="checkbox" {% if item.product.is_available %}checked{% endif %}
+                           onchange="toggleProduct({{ item.product.id }}, this)">
+                    <span class="toggle-slider"></span>
+                </label>
+            </div>
+        </div>
+        <div class="product-card-body">
+            <div class="product-card-name">{{ item.product.name }}</div>
+            <div class="product-card-category">{{ item.product.category }}</div>
+            <div class="product-card-price">${{ "%.2f"|format(item.product.price) }}</div>
+            {% if item.product.description %}
+            <div class="product-card-desc">{{ item.product.description }}</div>
+            {% endif %}
+            {% if item.recipe %}
+            <div class="product-recipe">
+                <span class="recipe-label">Ingredients:</span>
+                {% for r in item.recipe %}
+                <span class="recipe-item">{{ r.quantity_needed }} {{ r.unit }} {{ r.name }}</span>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+        <div class="product-card-footer">
+            <button class="btn btn-sm btn-ghost" data-product-id="{{ item.product.id }}" onclick="openEditProductById(this)">Edit</button>
+            <button class="btn btn-sm btn-danger-ghost" onclick="deleteProduct({{ item.product.id }}, '{{ item.product.name|replace("'", "\\'") }}')">Delete</button>
+        </div>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <div class="empty-emoji">🥧</div>
+        <h3>No products yet</h3>
+        <p>Add your first product to get started</p>
+        <button class="btn btn-primary" onclick="openModal('add-product-modal')">+ Add Product</button>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- Add Product Modal -->
+<div id="add-product-modal" class="modal hidden modal-lg">
+    <div class="modal-header">
+        <h2>Add Product</h2>
+        <button class="modal-close" onclick="closeModal('add-product-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+        <div class="form-grid">
+            <div class="form-group">
+                <label>Emoji Icon</label>
+                <div class="emoji-picker-row">
+                    <input type="text" id="prod-emoji" class="form-input emoji-input" value="🍞" maxlength="4">
+                    <div class="emoji-presets">
+                        {% for e in ['🍞','🥖','🥐','🎂','🍰','🥧','🍪','🍩','🫐','🍫','🧁','🥨','🫓','🍮','🧇'] %}
+                        <button type="button" class="emoji-btn" onclick="document.getElementById('prod-emoji').value='{{ e }}'">{{ e }}</button>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+            <div class="form-group span-2">
+                <label>Product Name *</label>
+                <input type="text" id="prod-name" class="form-input" placeholder="e.g. Sourdough Loaf">
+            </div>
+            <div class="form-group">
+                <label>Category</label>
+                <select id="prod-category" class="form-select">
+                    <option value="bread">Bread</option>
+                    <option value="cake">Cake</option>
+                    <option value="pastry">Pastry</option>
+                    <option value="cookie">Cookie</option>
+                    <option value="other">Other</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Price ($) *</label>
+                <input type="number" id="prod-price" class="form-input" min="0" step="0.01" placeholder="0.00">
+            </div>
+            <div class="form-group span-3">
+                <label>Description</label>
+                <textarea id="prod-description" class="form-textarea" rows="2" placeholder="Brief description..."></textarea>
+            </div>
+        </div>
+        
+        <!-- Recipe Builder -->
+        <div class="recipe-builder">
+            <div class="recipe-header">
+                <h4>Recipe (Ingredients Used)</h4>
+                <button type="button" class="btn btn-sm btn-ghost" onclick="addRecipeRow('add-recipe-rows')">+ Add Ingredient</button>
+            </div>
+            <div id="add-recipe-rows" class="recipe-rows"></div>
+        </div>
+    </div>
+    <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal('add-product-modal')">Cancel</button>
+        <button class="btn btn-primary" onclick="saveProduct()">Add Product</button>
+    </div>
+</div>
+
+<!-- Edit Product Modal -->
+<div id="edit-product-modal" class="modal hidden modal-lg">
+    <div class="modal-header">
+        <h2>Edit Product</h2>
+        <button class="modal-close" onclick="closeModal('edit-product-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+        <input type="hidden" id="edit-prod-id">
+        <div class="form-grid">
+            <div class="form-group">
+                <label>Emoji Icon</label>
+                <div class="emoji-picker-row">
+                    <input type="text" id="edit-prod-emoji" class="form-input emoji-input" maxlength="4">
+                    <div class="emoji-presets">
+                        {% for e in ['🍞','🥖','🥐','🎂','🍰','🥧','🍪','🍩','🫐','🍫','🧁','🥨','🫓','🍮','🧇'] %}
+                        <button type="button" class="emoji-btn" onclick="document.getElementById('edit-prod-emoji').value='{{ e }}'">{{ e }}</button>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+            <div class="form-group span-2">
+                <label>Product Name *</label>
+                <input type="text" id="edit-prod-name" class="form-input">
+            </div>
+            <div class="form-group">
+                <label>Category</label>
+                <select id="edit-prod-category" class="form-select">
+                    <option value="bread">Bread</option><option value="cake">Cake</option>
+                    <option value="pastry">Pastry</option><option value="cookie">Cookie</option>
+                    <option value="other">Other</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Price ($)</label>
+                <input type="number" id="edit-prod-price" class="form-input" min="0" step="0.01">
+            </div>
+            <div class="form-group span-3">
+                <label>Description</label>
+                <textarea id="edit-prod-description" class="form-textarea" rows="2"></textarea>
+            </div>
+        </div>
+        <div class="recipe-builder">
+            <div class="recipe-header">
+                <h4>Recipe</h4>
+                <button type="button" class="btn btn-sm btn-ghost" onclick="addRecipeRow('edit-recipe-rows')">+ Add Ingredient</button>
+            </div>
+            <div id="edit-recipe-rows" class="recipe-rows"></div>
+        </div>
+    </div>
+    <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal('edit-product-modal')">Cancel</button>
+        <button class="btn btn-primary" onclick="saveEditProduct()">Save Changes</button>
+    </div>
+</div>
+
+<!-- Ingredients data for recipe builder -->
+<script id="ingredientsData" type="application/json">
+{{ ingredients_json }}
+</script>
+
+<!-- All products data for edit modal -->
+<script id="allProductsData" type="application/json">
+{{ product_list_json }}
+</script>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/products.js') }}"></script>
+{% endblock %}

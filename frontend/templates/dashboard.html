@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — Beka{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Dashboard</h1>
+        <p class="page-subtitle">Good morning! Here's what's happening today.</p>
+    </div>
+    <div class="header-actions">
+        <a href="{{ url_for('orders.index') }}?status=pending" class="btn btn-secondary">View Pending</a>
+        <button class="btn btn-primary" onclick="openNewOrderModal()">+ New Order</button>
+    </div>
+</div>
+
+<!-- KPI Cards -->
+<div class="kpi-grid">
+    <div class="kpi-card kpi-revenue">
+        <div class="kpi-icon">💰</div>
+        <div class="kpi-content">
+            <div class="kpi-label">Today's Revenue</div>
+            <div class="kpi-value">${{ "%.2f"|format(daily_revenue) }}</div>
+            <div class="kpi-sub">Completed orders only</div>
+        </div>
+    </div>
+    <div class="kpi-card kpi-orders">
+        <div class="kpi-icon">🛒</div>
+        <div class="kpi-content">
+            <div class="kpi-label">Orders Today</div>
+            <div class="kpi-value">{{ orders_today }}</div>
+            <div class="kpi-sub">{{ pending_count }} pending</div>
+        </div>
+    </div>
+    <div class="kpi-card kpi-products">
+        <div class="kpi-icon">🥧</div>
+        <div class="kpi-content">
+            <div class="kpi-label">Low Stock Alerts</div>
+            <div class="kpi-value {% if low_stock|length > 0 %}text-warning{% endif %}">{{ low_stock|length }}</div>
+            <div class="kpi-sub">{% if low_stock %}Needs restocking{% else %}All stocked{% endif %}</div>
+        </div>
+    </div>
+    <div class="kpi-card kpi-weekly">
+        <div class="kpi-icon">📈</div>
+        <div class="kpi-content">
+            <div class="kpi-label">7-Day Revenue</div>
+            <div class="kpi-value">${{ "%.2f"|format(chart_data|sum(attribute='revenue')) }}</div>
+            <div class="kpi-sub">{{ chart_data|sum(attribute='orders') }} orders</div>
+        </div>
+    </div>
+</div>
+
+<!-- Charts Row -->
+<div class="charts-grid">
+    <div class="card chart-card">
+        <div class="card-header">
+            <h3>Revenue — Last 7 Days</h3>
+            <div class="chart-legend">
+                <span class="legend-item"><span class="legend-dot revenue"></span>Revenue</span>
+            </div>
+        </div>
+        <canvas id="revenueChart" height="200"></canvas>
+    </div>
+    
+    <div class="card chart-card chart-small">
+        <div class="card-header">
+            <h3>Sales by Category</h3>
+        </div>
+        <canvas id="categoryChart" height="200"></canvas>
+    </div>
+</div>
+
+<!-- Bottom Grid -->
+<div class="dashboard-bottom">
+    <!-- Recent Orders -->
+    <div class="card">
+        <div class="card-header">
+            <h3>Recent Orders</h3>
+            <a href="{{ url_for('orders.index') }}" class="card-link">View all →</a>
+        </div>
+        <div class="order-list">
+            {% for order in recent_orders %}
+            <div class="order-row">
+                <div class="order-num">{{ order.order_number }}</div>
+                <div class="order-customer">{{ order.customer_name }}</div>
+                <div class="order-amount">${{ "%.2f"|format(order.total_price) }}</div>
+                <span class="status-badge status-{{ order.status }}">{{ order.status }}</span>
+            </div>
+            {% else %}
+            <div class="empty-state-small">No orders yet today</div>
+            {% endfor %}
+        </div>
+    </div>
+    
+    <!-- Top Products -->
+    <div class="card">
+        <div class="card-header">
+            <h3>Top Products (30 days)</h3>
+        </div>
+        <div class="top-products">
+            {% for p in top_products %}
+            <div class="top-product-row">
+                <div class="tp-rank">{{ loop.index }}</div>
+                <div class="tp-name">{{ p.product_name }}</div>
+                <div class="tp-stats">
+                    <span class="tp-qty">{{ p.total_sold }} sold</span>
+                    <span class="tp-rev">${{ "%.2f"|format(p.total_revenue) }}</span>
+                </div>
+            </div>
+            {% else %}
+            <div class="empty-state-small">No sales data yet</div>
+            {% endfor %}
+        </div>
+    </div>
+    
+    <!-- Low Stock Alerts -->
+    <div class="card">
+        <div class="card-header">
+            <h3>⚠️ Low Stock Alerts</h3>
+            <a href="{{ url_for('inventory.index') }}" class="card-link">Manage →</a>
+        </div>
+        {% if low_stock %}
+        <div class="low-stock-list">
+            {% for item in low_stock %}
+            <div class="low-stock-row">
+                <div class="ls-name">{{ item.name }}</div>
+                <div class="ls-bar-wrap">
+                    <div class="ls-bar">
+                        <div class="ls-bar-fill {% if item.quantity == 0 %}empty{% elif item.quantity < item.low_stock_threshold * 0.5 %}critical{% endif %}"
+                             style="width: {{ [([item.quantity / item.low_stock_threshold * 100, 100]|min), 0]|max }}%"></div>
+                    </div>
+                </div>
+                <div class="ls-qty {% if item.quantity == 0 %}text-danger{% elif item.quantity < item.low_stock_threshold * 0.5 %}text-warning{% endif %}">
+                    {{ item.quantity }} {{ item.unit }}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-state-small">✅ All ingredients well stocked</div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Chart Data (passed to JS) -->
+<script id="chartData" type="application/json">
+{
+    "revenue": {{ chart_data | tojson }},
+    "categories": {{ category_data | map(attribute='category') | list | tojson }},
+    "cat_values": {{ category_data | map(attribute='revenue') | list | tojson }}
+}
+</script>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}
